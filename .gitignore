@@ -39,3 +39,12 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+/lib/generated/prisma
+
+# local databases
+*.db
+*.db-journal
+
+# ignore nested project
+/Hire72/

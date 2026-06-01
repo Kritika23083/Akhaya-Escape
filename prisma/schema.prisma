@@ -1,0 +1,479 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+// -----------------------------------------------------------------------------
+// Users & Roles
+// -----------------------------------------------------------------------------
+
+model User {
+  id            String   @id @default(cuid())
+  name          String
+  email         String   @unique
+  phone         String?
+  passwordHash  String?
+  image         String?
+  role          String   @default("TRAVELLER") // TRAVELLER, HOST, ADMIN
+  emailVerified DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  hostProfile     HostProfile?
+  stays           Stay[]
+  bookingRequests BookingRequest[]
+  wishlists       Wishlist[]
+  reviews         Review[]
+  hostSubscriptions HostSubscription[]
+  payoutItems       PayoutItem[]
+}
+
+model HostProfile {
+  id                 String   @id @default(cuid())
+  userId             String   @unique
+  user               User     @relation(fields: [userId], references: [id])
+  hostName           String
+  phone              String
+  email              String
+  city               String?
+  bio                String?
+  verificationStatus String   @default("PENDING") // PENDING, REVIEWING, APPROVED, REJECTED, NEEDS_INFO
+  kycStatus          String   @default("NOT_STARTED") // NOT_STARTED, SUBMITTED, VERIFIED, REJECTED
+  businessName       String?
+  gstNumber          String?
+  bankDetailsStatus  String   @default("NOT_ADDED") // NOT_ADDED, ADDED, VERIFIED
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
+// -----------------------------------------------------------------------------
+// Core Business Models
+// -----------------------------------------------------------------------------
+
+model Stay {
+  id                 String   @id @default(cuid())
+  slug               String   @unique
+  name               String
+  location           String
+  city               String
+  state              String
+  vibe               String
+  vibeLine           String
+  pricePerNight      Float
+  rating             Float
+  reviews            Int
+  isVerified         Boolean  @default(true)
+  description        String
+  propertyType       String
+  cancellationPolicy String
+  
+  // JSON stringified arrays (SQLite workaround)
+  images             String   // JSON string array
+  tags               String   // JSON string array
+  moods              String   // JSON string array
+  amenities          String   // JSON string array
+  bestFor            String   // JSON string array
+  distanceHighlights String   // JSON string array
+  houseRules         String   // JSON string array
+  addOns             String   // JSON string array of objects
+  vibeScore          String   // JSON stringified object
+  
+  status             String   @default("ACTIVE") // ACTIVE, DRAFT, INACTIVE
+  
+  // Phase 6 Host Ownership & Approval
+  hostId             String?
+  host               User?    @relation(fields: [hostId], references: [id])
+  approvalStatus     String   @default("DRAFT") // DRAFT, SUBMITTED, APPROVED, REJECTED, NEEDS_CHANGES
+  submittedAt        DateTime?
+  approvedAt         DateTime?
+  approvedByAdminId  String?
+
+  // Phase 7 Verification
+  verificationStatus     String   @default("NOT_STARTED") // NOT_STARTED, PENDING_REVIEW, VERIFIED, REJECTED, NEEDS_INFO
+  verificationChecklist  String   @default("{}") // JSON stringified object
+
+  // Phase 9 Quality & Upgrades
+  qualityScore           Float    @default(100)
+  listingUpgrades        ListingUpgrade[]
+  qualityChecklist       QualityChecklist?
+
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  bookings           BookingRequest[]
+  availabilities     StayAvailability[]
+  wishlistedBy       Wishlist[]
+  reviewsList        Review[]
+}
+
+model StayAvailability {
+  id            String   @id @default(cuid())
+  stayId        String
+  stay          Stay     @relation(fields: [stayId], references: [id])
+  date          DateTime
+  status        String   // AVAILABLE, BLOCKED, BOOKED, HOLD
+  priceOverride Float?
+  minNights     Int?
+  note          String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([stayId, date])
+}
+
+model Wishlist {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  stayId    String
+  stay      Stay     @relation(fields: [stayId], references: [id])
+  createdAt DateTime @default(now())
+
+  @@unique([userId, stayId])
+}
+
+model Review {
+  id               String          @id @default(cuid())
+  userId           String
+  user             User            @relation(fields: [userId], references: [id])
+  stayId           String
+  stay             Stay            @relation(fields: [stayId], references: [id])
+  bookingRequestId String?         // Link to specific booking if desired
+  rating           Int
+  title            String?
+  comment          String
+  images           String?         // JSON array
+  approved         Boolean         @default(false)
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+}
+
+// -----------------------------------------------------------------------------
+// Operations Models
+// -----------------------------------------------------------------------------
+
+model BookingRequest {
+  id              String   @id @default(cuid())
+  stayId          String?
+  stay            Stay?    @relation(fields: [stayId], references: [id])
+  staySlug        String   // Kept for legacy/fallback
+  
+  // Phase 6 Traveller & Host bindings
+  userId          String?
+  user            User?    @relation(fields: [userId], references: [id])
+  hostId          String?  // The host who owns the stay at the time of booking
+
+  checkIn         DateTime
+  checkOut        DateTime
+  guests          Int
+  firstName       String
+  lastName        String
+  email           String
+  phone           String
+  specialRequests String?
+  totalAmount     Float?
+  paymentId       String?
+  orderId         String?
+  paymentLink     String?  // Optional Razorpay or payment URL
+  paymentPaidAt   DateTime?
+  
+  // Enums implemented as String for SQLite compatibility with new values
+  status          String   @default("NEW") // NEW, HOST_REVIEW, AVAILABILITY_CONFIRMED, PAYMENT_LINK_SENT, PAID, CONFIRMED, STAY_COMPLETED, CANCELLED, REJECTED
+  
+  // Phase 9 Coupons & Attributions
+  couponCode      String?
+  referralCode    String?
+  creatorCode     String?
+
+  // Phase 9 Relations
+  commissionRecord     CommissionRecord?
+  creatorCommission    CreatorCommission?
+  referralReward       ReferralReward?
+  cancellationRequest  CancellationRequest?
+  disputes            Dispute[]
+  payoutItems         PayoutItem[]
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model ConciergeRequest {
+  id          String   @id @default(cuid())
+  firstName   String
+  lastName    String
+  email       String
+  phone       String
+  serviceType String   // e.g., "Private Chef", "Chauffeur", "Yacht Charter"
+  details     String
+  status      String   @default("PENDING") // PENDING, REVIEWING, APPROVED, COMPLETED, REJECTED
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model HostApplication {
+  id               String   @id @default(cuid())
+  firstName        String
+  lastName         String
+  email            String
+  phone            String
+  propertyLocation String
+  propertyType     String
+  propertyLink     String?
+  message          String?
+  status           String   @default("PENDING") // PENDING, REVIEWING, APPROVED, COMPLETED, REJECTED
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+}
+
+model ContactMessage {
+  id        String   @id @default(cuid())
+  firstName String
+  lastName  String
+  email     String
+  subject   String
+  message   String
+  status    String   @default("PENDING") // PENDING, REVIEWING, APPROVED, COMPLETED, REJECTED
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// -----------------------------------------------------------------------------
+// Phase 7: Analytics & Support
+// -----------------------------------------------------------------------------
+
+model ActivityLog {
+  id          String   @id @default(cuid())
+  actorUserId String?
+  actorRole   String?
+  entityType  String
+  entityId    String
+  action      String
+  metadata    String?  // JSON string
+  createdAt   DateTime @default(now())
+}
+
+model EventLog {
+  id          String   @id @default(cuid())
+  eventName   String
+  userId      String?
+  sessionId   String?
+  path        String
+  metadata    String?  // JSON string
+  createdAt   DateTime @default(now())
+}
+
+model SupportTicket {
+  id               String   @id @default(cuid())
+  userId           String?
+  bookingRequestId String?
+  name             String
+  email            String
+  phone            String?
+  category         String
+  message          String
+  status           String   @default("OPEN") // OPEN, IN_PROGRESS, RESOLVED, CLOSED
+  priority         String   @default("MEDIUM") // LOW, MEDIUM, HIGH, URGENT
+  internalNotes    String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+}
+
+// =============================================================================
+// Phase 9 Models
+// =============================================================================
+
+model CommissionRecord {
+  id              String   @id @default(cuid())
+  bookingId       String   @unique
+  booking         BookingRequest @relation(fields: [bookingId], references: [id])
+  baseAmount      Float
+  commissionRate  Float    // e.g. 0.15 (15%)
+  grossCommission Float
+  creatorFee      Float    @default(0.0)
+  referralReward  Float    @default(0.0)
+  netPlatformFee  Float
+  notes           String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model HostSubscriptionPlan {
+  id             String   @id @default(cuid())
+  name           String
+  price          Float
+  stayLimit      Int
+  commissionRate Float
+  features       String   // JSON array of strings
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  subscriptions  HostSubscription[]
+}
+
+model HostSubscription {
+  id         String   @id @default(cuid())
+  hostId     String
+  host       User     @relation(fields: [hostId], references: [id])
+  planId     String
+  plan       HostSubscriptionPlan @relation(fields: [planId], references: [id])
+  status     String   // e.g., "ACTIVE", "EXPIRED", "CANCELLED"
+  startDate  DateTime
+  endDate    DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+model ListingUpgrade {
+  id          String   @id @default(cuid())
+  stayId      String
+  stay        Stay     @relation(fields: [stayId], references: [id])
+  upgradeType String   // e.g. "HOMEPAGE_BOOST", "COLLECTION_HIGHLIGHT"
+  status      String   @default("PENDING") // PENDING, ACTIVE, EXPIRED
+  startDate   DateTime?
+  endDate     DateTime?
+  amountPaid  Float
+  paymentId   String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model CreatorCommission {
+  id         String   @id @default(cuid())
+  bookingId  String   @unique
+  booking    BookingRequest @relation(fields: [bookingId], references: [id])
+  creatorId  String
+  amount     Float
+  status     String   @default("PENDING") // PENDING, APPROVED, PAID, REJECTED
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+model ReferralReward {
+  id         String   @id @default(cuid())
+  bookingId  String   @unique
+  booking    BookingRequest @relation(fields: [bookingId], references: [id])
+  referrerId String
+  amount     Float
+  status     String   @default("PENDING") // PENDING, APPROVED, PAID, REJECTED
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+model CancellationRequest {
+  id            String   @id @default(cuid())
+  bookingId     String   @unique
+  booking       BookingRequest @relation(fields: [bookingId], references: [id])
+  requestedById String
+  reason        String
+  status        String   @default("PENDING") // PENDING, APPROVED, REJECTED
+  approvedById  String?
+  resolvedAt    DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  refundRecord  RefundRecord?
+}
+
+model RefundRecord {
+  id                    String   @id @default(cuid())
+  cancellationRequestId String   @unique
+  cancellationRequest   CancellationRequest @relation(fields: [cancellationRequestId], references: [id])
+  bookingId             String
+  amount                Float
+  status                String   @default("PENDING") // PENDING, PROCESSING, PROCESSED, FAILED
+  paymentId             String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+}
+
+model Dispute {
+  id              String   @id @default(cuid())
+  bookingId       String
+  booking         BookingRequest @relation(fields: [bookingId], references: [id])
+  raisedById      String
+  raisedByType    String   // "TRAVELLER", "HOST"
+  reason          String
+  details         String
+  status          String   @default("OPEN") // OPEN, UNDER_REVIEW, RESOLVED, CLOSED
+  resolutionNotes String?
+  resolvedById    String?
+  resolvedAt      DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model QualityChecklist {
+  id             String   @id @default(cuid())
+  stayId         String   @unique
+  stay           Stay     @relation(fields: [stayId], references: [id])
+  hasWifi        Boolean  @default(false)
+  hasPowerBackup Boolean  @default(false)
+  hasCleanLinen  Boolean  @default(false)
+  hasFirstAid    Boolean  @default(false)
+  isNoiseFree    Boolean  @default(false)
+  hasSecureLock  Boolean  @default(false)
+  updatedById    String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+model PropertyLead {
+  id           String   @id @default(cuid())
+  propertyName String
+  ownerName    String
+  email        String
+  phone        String
+  location     String
+  propertyType String
+  vibe         String?
+  source       String   // e.g. "OUTREACH", "INBOUND", "REFERRAL"
+  status       String   @default("NEW") // NEW, CONTACTED, VISITED, CONTRACT_SENT, SIGNED, ARCHIVED
+  score        Int      @default(0)
+  notes        String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model PartnershipLead {
+  id              String   @id @default(cuid())
+  partnerName     String
+  contactPerson   String
+  email           String
+  phone           String
+  partnershipType String   // e.g. "CONCIERGE", "SPONSOR", "EXCLUSIVE_DEAL"
+  status          String   @default("NEW") // NEW, IN_DISCUSSIONS, PROPOSAL_SENT, ACTIVE, INACTIVE
+  notes           String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model PayoutBatch {
+  id          String   @id @default(cuid())
+  batchNumber String   @unique
+  status      String   @default("DRAFT") // DRAFT, REVIEWING, APPROVED, PAID
+  notes       String?
+  totalAmount Float    @default(0.0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  items       PayoutItem[]
+}
+
+model PayoutItem {
+  id        String   @id @default(cuid())
+  batchId   String
+  batch     PayoutBatch @relation(fields: [batchId], references: [id])
+  hostId    String
+  host      User     @relation(fields: [hostId], references: [id])
+  bookingId String?
+  booking   BookingRequest? @relation(fields: [bookingId], references: [id])
+  amount    Float
+  status    String   @default("PENDING") // PENDING, PAID
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
